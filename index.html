@@ -1,0 +1,560 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BIST Scanner HTML v0.3</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+<style>
+:root{
+  --bg:#0b0d12; --card:#121620; --line:#252b38; --muted:#8d96a8;
+  --text:#edf1f7; --red:#fb4b5b; --purple:#9b6cff; --green:#34d399;
+}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(circle at 20% 0%,#22152d 0,#0b0d12 35%);color:var(--text);
+font-family:Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,Arial}
+.card{background:rgba(18,22,32,.94);border:1px solid var(--line);border-radius:18px}
+.input{background:#0e121a;border:1px solid #29303d;border-radius:12px;padding:10px 12px;color:white;width:100%}
+.tab{border:1px solid #2a3040;background:#111620;border-radius:12px;padding:10px 14px;color:#b7becc;font-weight:700}
+.tab.active{color:white;border-color:var(--ac);box-shadow:0 0 0 1px var(--ac) inset}
+.btn{border:0;border-radius:12px;padding:12px 18px;font-weight:800;cursor:pointer}
+.btn-red{background:linear-gradient(90deg,#fb4b5b,#f43f5e);color:white}
+.btn-purple{background:linear-gradient(90deg,#7c3aed,#a855f7);color:white}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.chip{display:inline-flex;align-items:center;gap:6px;background:#171c27;border:1px solid #2c3442;border-radius:999px;
+padding:6px 10px;font-size:11px;color:#c6ccda}
+table{border-collapse:collapse;width:100%;font-size:12px}
+th{position:sticky;top:0;background:#171c27;color:#d7ddea;text-align:left;padding:10px;border-bottom:1px solid #303746;z-index:1}
+td{padding:9px 10px;border-bottom:1px solid #202633;white-space:nowrap}
+tr:hover td{background:#171c27}
+a.sym{color:#60a5fa;font-weight:800;text-decoration:none}
+a.sym:hover{text-decoration:underline}
+.muted{color:var(--muted)}
+.progress{height:8px;background:#202633;border-radius:999px;overflow:hidden}
+.progress>div{height:100%;width:0;background:linear-gradient(90deg,#3b82f6,#8b5cf6);transition:width .2s}
+.good{background:#0c2a20;border:1px solid #145c42;color:#80edbd}
+.warn{background:#2a2110;border:1px solid #6c5216;color:#f7d978}
+.bad{background:#301519;border:1px solid #75323b;color:#ff9aa6}
+@media(max-width:800px){
+  .grid-settings{grid-template-columns:1fr!important}
+  body{padding:10px!important}
+  .card{border-radius:14px}
+}
+</style>
+</head>
+<body class="p-4 md:p-6">
+<div class="max-w-[1550px] mx-auto space-y-4">
+<header class="card p-5 flex flex-col lg:flex-row justify-between gap-4 items-start lg:items-center"
+style="border-color:#f43f5e44;box-shadow:0 0 28px -10px #f43f5e80">
+  <div class="flex items-center gap-4">
+    <div class="w-14 h-14 rounded-full bg-gradient-to-tr from-purple-600 to-rose-500 flex items-center justify-center text-3xl">🎯</div>
+    <div>
+      <h1 class="text-2xl md:text-3xl font-black bg-gradient-to-r from-purple-300 via-rose-300 to-rose-500 text-transparent bg-clip-text">
+        BIST SCANNER — HTML
+      </h1>
+      <div class="text-xs muted tracking-widest mt-1">FUSION FAZ + TREND DEVAM · MONEY TRADER TARZI · v0.3</div>
+    </div>
+  </div>
+  <div class="text-xs muted max-w-xl">
+    Arayüz ve hesap motoru HTML/JavaScript'tir. Küçük yerel API sunucusu yalnızca veri isteklerini geçirir;
+    böylece tarayıcı CORS engeline takılmaz.
+  </div>
+</header>
+
+<section class="card p-5">
+  <h2 class="text-xl font-black mb-4">Tarama Ayarları</h2>
+  <div class="grid grid-cols-3 gap-4 grid-settings">
+    <div>
+      <label class="text-xs muted block mb-2">Evren</label>
+      <select id="source" class="input">
+        <option value="special">Özel Liste</option>
+        <option value="tv">TradingView Ön Eleme — Tüm BIST</option>
+      </select>
+    </div>
+    <div>
+      <label class="text-xs muted block mb-2">Min. 30G Ortalama Hacim</label>
+      <input id="minVolume" class="input" type="number" value="250000" step="50000">
+    </div>
+    <div>
+      <label class="text-xs muted block mb-2">Özel Liste</label>
+      <textarea id="special" class="input" rows="2">ASELS,THYAO,EREGL,TUPRS,GARAN</textarea>
+    </div>
+  </div>
+  <div id="universeInfo" class="mt-3 text-xs muted">Özel listedeki tüm hisseler taranır.</div>
+</section>
+
+<div id="tabs" class="flex gap-2 overflow-x-auto">
+  <button class="tab active" style="--ac:#fb4b5b" data-tab="fusion">🎯 Fusion Faz</button>
+  <button class="tab" style="--ac:#9b6cff" data-tab="continuation">🟣 Trend Devam</button>
+</div>
+
+<section id="fusion" class="tabpage space-y-4">
+  <div class="card p-5">
+    <h2 class="text-2xl font-black">🎯 Fusion Faz Tarayıcı</h2>
+    <div class="text-sm muted mt-2">🔵 Birikim → 🚀 Taze Kırılım → 🟢 Güçlü Fusion → 🟠 Yaşlanma / Dağıtım</div>
+    <div class="grid grid-cols-4 gap-4 mt-5 grid-settings">
+      <div><label class="text-xs muted">Momentum çizgisi</label><input id="oneLine" class="input mt-1" type="number" value="0.30" step="0.05"></div>
+      <div><label class="text-xs muted">0 yaklaşım bandı</label><input id="nearZero" class="input mt-1" type="number" value="0.15" step="0.05"></div>
+      <div><label class="text-xs muted">Normal momentum ömrü</label><input id="matureBars" class="input mt-1" type="number" value="30" min="10" max="100"></div>
+      <div class="flex items-end"><label class="chip"><input id="onlyCore" type="checkbox" checked> Sadece ana fazları göster</label></div>
+    </div>
+    <button id="fusionBtn" class="btn btn-red w-full mt-5">🚀 Fusion Taramasını Başlat</button>
+    <div id="fusionCounts" class="text-xs muted mt-3"></div>
+    <div class="progress mt-4"><div id="fusionProg"></div></div>
+    <div id="fusionStatus" class="mt-3 rounded-xl p-3 text-sm warn">Fusion taramasını başlat.</div>
+  </div>
+  <div class="card overflow-hidden">
+    <div class="p-4 flex flex-wrap items-center gap-3 border-b border-gray-800">
+      <h3 class="font-black text-xl">📊 Fusion Sonuçları · <span id="fusionCount">0</span> hisse</h3>
+      <button id="fusionExcel" class="btn ml-auto" style="background:#173d2c;color:#8cf0bd">📥 Excel</button>
+    </div>
+    <div class="overflow-auto max-h-[650px]"><table id="fusionTable"></table></div>
+  </div>
+</section>
+
+<section id="continuation" class="tabpage space-y-4 hidden">
+  <div class="card p-5">
+    <h2 class="text-2xl font-black">🟣 Trend Devam Kırılım Tarayıcı</h2>
+    <div class="text-sm muted mt-2">Trend → Konsolidasyon → Önceki tepe kırılımı → Yeni momentum</div>
+    <div class="grid grid-cols-3 gap-4 mt-5 grid-settings">
+      <div><label class="text-xs muted">Konsolidasyon süresi (bar)</label><input id="consBars" class="input mt-1" type="number" value="10" min="3" max="50"></div>
+      <div><label class="text-xs muted">Maksimum sıkışma genişliği %</label><input id="maxRange" class="input mt-1" type="number" value="12" step="0.5"></div>
+      <div><label class="text-xs muted">Minimum hacim oranı</label><input id="minVolRatio" class="input mt-1" type="number" value="0.80" step="0.05"></div>
+    </div>
+    <button id="contBtn" class="btn btn-purple w-full mt-5">🟣 Trend Devam Taramasını Başlat</button>
+    <div id="contCounts" class="text-xs muted mt-3"></div>
+    <div class="progress mt-4"><div id="contProg"></div></div>
+    <div id="contStatus" class="mt-3 rounded-xl p-3 text-sm warn">Trend Devam taramasını başlat.</div>
+  </div>
+  <div class="card overflow-hidden">
+    <div class="p-4 flex flex-wrap items-center gap-3 border-b border-gray-800">
+      <h3 class="font-black text-xl">🟣 Devam Kırılımı · <span id="contCount">0</span> hisse</h3>
+      <button id="contExcel" class="btn ml-auto" style="background:#173d2c;color:#8cf0bd">📥 Excel</button>
+    </div>
+    <div class="overflow-auto max-h-[650px]"><table id="contTable"></table></div>
+  </div>
+</section>
+
+<section class="card p-4">
+  <details>
+    <summary class="cursor-pointer font-bold">⚠️ Veri alınamayan / işlenemeyen hisseler · <span id="failCount">0</span></summary>
+    <div class="overflow-auto max-h-[420px] mt-3"><table id="failTable"></table></div>
+  </details>
+</section>
+
+<footer class="text-xs muted text-center py-5">
+  BIST Scanner HTML v0.3 · Karşılaştırma sürümü · Tarayıcı içi JavaScript motoru
+</footer>
+</div>
+
+<script>
+'use strict';
+
+const TV_API = "/api/tradingview";
+const TV_COLS = ["name","close","change","volume","relative_volume_10d_calc","RSI","ADX","average_volume_30d_calc"];
+const TV_BASE = [
+  {left:"is_primary",operation:"equal",right:true},
+  {left:"typespecs",operation:"has",right:["common"]}
+];
+const REFS = {XU100:"XU100.IS",XU030:"XU030.IS",XBANK:"XBANK.IS",XUTUM:"XUTUM.IS",XBANA:"XBANA.IS"};
+const CORE_PHASES = new Set(["🚀 TAZE KIRILIM","🟢 GÜÇLÜ FUSION","🔵 BİRİKİM","🟠 YAŞLANMA / DAĞITIM","🟠 OLGUN TREND"]);
+
+let fusionAll=[], fusionShown=[], contAll=[], contShown=[], failures=[];
+let refCache=null;
+
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r=>setTimeout(r,ms));
+const finite = x => Number.isFinite(x);
+
+function val(id){ return Number($(id).value); }
+function parseSymbols(txt){
+  return [...new Set(txt.replace(/\n/g,",").split(",").map(x=>x.trim().toUpperCase().replace(/^BIST:/,"")).filter(Boolean))];
+}
+function mean(a){ const v=a.filter(finite); return v.length ? v.reduce((s,x)=>s+x,0)/v.length : NaN; }
+function rollingMean(a,n){
+  const out=Array(a.length).fill(NaN); let q=[],sum=0;
+  for(let i=0;i<a.length;i++){ const x=a[i]; q.push(x); if(finite(x))sum+=x;
+    if(q.length>n){const y=q.shift();if(finite(y))sum-=y}
+    if(q.length===n && q.every(finite)) out[i]=sum/n;
+  } return out;
+}
+function rollingStd(a,n){
+  const out=Array(a.length).fill(NaN);
+  for(let i=n-1;i<a.length;i++){const v=a.slice(i-n+1,i+1).filter(finite);if(v.length===n){const m=mean(v);out[i]=Math.sqrt(mean(v.map(x=>(x-m)**2)));}}
+  return out;
+}
+function rollingMax(a,n){const o=Array(a.length).fill(NaN);for(let i=n-1;i<a.length;i++){const v=a.slice(i-n+1,i+1);if(v.every(finite))o[i]=Math.max(...v)}return o}
+function rollingMin(a,n){const o=Array(a.length).fill(NaN);for(let i=n-1;i<a.length;i++){const v=a.slice(i-n+1,i+1);if(v.every(finite))o[i]=Math.min(...v)}return o}
+function ffill(a){let last=NaN;return a.map(x=>{if(finite(x))last=x;return last})}
+function shift(a,n=1){return Array(n).fill(NaN).concat(a.slice(0,-n))}
+function ema(a,span){
+  const alpha=2/(span+1),o=Array(a.length).fill(NaN);let prev=NaN;
+  a.forEach((x,i)=>{if(!finite(x))return;if(!finite(prev))prev=x;else prev=alpha*x+(1-alpha)*prev;o[i]=prev});return o;
+}
+function naSkipAverage(a,n){
+  const vals=[],out=[];
+  for(const x of a){if(finite(x)){vals.push(x);if(vals.length>n)vals.shift()}out.push(vals.length?mean(vals):NaN)} return out;
+}
+function percentRank(a,lookback){
+  const out=Array(a.length).fill(NaN);
+  for(let i=0;i<a.length;i++){
+    const s=Math.max(0,i-lookback+1), win=a.slice(s,i+1).filter(finite);
+    if(win.length>=10 && finite(a[i])) out[i]=100*win.filter(x=>x<=a[i]).length/win.length;
+  } return out;
+}
+function eqRolling(a,r){return a.map((x,i)=>finite(x)&&finite(r[i])&&Math.abs(x-r[i])<1e-12)}
+function distanceSeries(df,zigHi=10,zigLo=10,minMovePct=.160,maPeriod=20,signalAvgLen=10){
+  if(!df || df.c.length<100) return [];
+  const h=df.h,l=df.l,c=df.c;
+  const hp=eqRolling(h,rollingMax(h,zigHi)), lp=eqRolling(l,rollingMin(l,zigLo));
+  const zh=h.map((x,i)=>hp[i]?x:NaN), zl=l.map((x,i)=>lp[i]?x:NaN);
+  const ph=shift(ffill(zh)), pl=shift(ffill(zl));
+  const phc=shift(ffill(c.map((x,i)=>hp[i]?x:NaN))), plc=shift(ffill(c.map((x,i)=>lp[i]?x:NaN)));
+  const struct=Array(c.length).fill(NaN), direct=Array(c.length).fill(NaN);
+  for(let i=0;i<c.length;i++){
+    const mm=c[i]*minMovePct/100;
+    const longc=hp[i]&&finite(ph[i])&&finite(phc[i])&&h[i]>ph[i]&&(c[i]-phc[i]>=mm);
+    const shortc=lp[i]&&finite(pl[i])&&finite(plc[i])&&l[i]<pl[i]&&(plc[i]-c[i]>=mm);
+    if(longc)struct[i]=l[i]; else if(shortc)struct[i]=h[i];
+  }
+  const sAvg=naSkipAverage(struct,signalAvgLen), base=rollingMean(c,maPeriod);
+  for(let i=0;i<c.length;i++){if(finite(base[i])){if(c[i]>base[i])direct[i]=l[i];else if(c[i]<base[i])direct[i]=h[i]}}
+  const dAvg=naSkipAverage(direct,signalAvgLen), out=Array(c.length).fill(NaN);
+  for(let i=0;i<c.length;i++){const comb=mean([sAvg[i],dAvg[i]]);if(finite(comb)&&comb!==0)out[i]=(c[i]-comb)/comb*100}
+  return ffill(out);
+}
+
+async function fetchJSON(url, options){
+  const r = await fetch(url, options);
+  if(!r.ok){
+    let msg = "";
+    try{ msg = await r.text(); }catch(_){}
+    throw new Error(`HTTP ${r.status}${msg ? " · "+msg.slice(0,180) : ""}`);
+  }
+  return await r.json();
+}
+async function tvScan(filters,maxRows=2000){
+  const body=JSON.stringify({symbols:{query:{types:[]},tickers:[]},options:{lang:"tr"},columns:TV_COLS,
+    sort:{sortBy:"relative_volume_10d_calc",sortOrder:"desc"},range:[0,maxRows],filter:filters});
+  return fetchJSON(TV_API,{method:"POST",headers:{"Content-Type":"application/json"},body});
+}
+async function getUniverse(){
+  if($("source").value==="special"){
+    const syms=parseSymbols($("special").value);
+    $("universeInfo").textContent=`Özel liste: ${syms.length} hisse`;
+    return {symbols:syms,raw:syms.length,filtered:syms.length};
+  }
+  const raw=await tvScan(TV_BASE);
+  const minV=val("minVolume");
+  const fil=await tvScan(TV_BASE.concat([
+    {left:"close",operation:"greater",right:1},
+    {left:"average_volume_30d_calc",operation:"greater",right:minV}
+  ]));
+  const syms=(fil.data||[]).map(x=>String(x.s||"").replace("BIST:","").trim().toUpperCase()).filter(Boolean);
+  $("universeInfo").textContent=`BIST ham evren: ${raw.totalCount??(raw.data||[]).length} · Filtre sonrası: ${fil.totalCount??syms.length} · Taranacak: ${syms.length}`;
+  return {symbols:syms,raw:raw.totalCount??0,filtered:fil.totalCount??syms.length};
+}
+
+async function yahoo(symbol,range="2y",interval="1d"){
+  const url=`/api/yahoo?symbol=${encodeURIComponent(symbol)}&range=${encodeURIComponent(range)}&interval=${encodeURIComponent(interval)}`;
+  const j=await fetchJSON(url);
+  const r=j?.chart?.result?.[0]; if(!r)throw new Error("Yahoo veri yok");
+  const q=r.indicators?.quote?.[0]||{}, ts=r.timestamp||[];
+  const df={t:[],o:[],h:[],l:[],c:[],v:[]};
+  for(let i=0;i<ts.length;i++){
+    const arr=[q.open?.[i],q.high?.[i],q.low?.[i],q.close?.[i]];
+    if(arr.every(x=>x!==null&&x!==undefined&&finite(Number(x)))){
+      df.t.push(ts[i]);df.o.push(Number(arr[0]));df.h.push(Number(arr[1]));df.l.push(Number(arr[2]));df.c.push(Number(arr[3]));df.v.push(Number(q.volume?.[i]||0));
+    }
+  }
+  return df;
+}
+async function refs(){
+  if(refCache)return refCache;
+  const entries=await Promise.all(Object.entries(REFS).map(async([k,s])=>[k,await yahoo(s)]));
+  refCache=Object.fromEntries(entries); return refCache;
+}
+function align3(stock,cd,r1df,r1,r2df,r2){
+  const m1=new Map(r1df.t.map((t,i)=>[t,i])),m2=new Map(r2df.t.map((t,i)=>[t,i]));
+  const t=[],a=[],b=[],c=[];
+  stock.t.forEach((x,i)=>{const j=m1.get(x),k=m2.get(x);if(j!==undefined&&k!==undefined&&finite(cd[i])&&finite(r1[j])&&finite(r2[k])){t.push(x);a.push(cd[i]);b.push(r1[j]);c.push(r2[k])}});
+  return {t,cd:a,r1:b,r2:c};
+}
+function retSince(df,startTs){
+  const vals=[];for(let i=0;i<df.t.length;i++)if(df.t[i]>=startTs&&finite(df.c[i]))vals.push(df.c[i]);
+  return vals.length>=2&&vals[0]!==0?vals.at(-1)/vals[0]-1:-999;
+}
+async function analyzeFusion(symbol){
+  const one=val("oneLine"),near=val("nearZero"),mature=Math.max(1,val("matureBars"));
+  const stock=await yahoo(symbol+".IS"); if(stock.c.length<260)return null;
+  const R=await refs(); if(!R.XU100?.c.length||!R.XU030?.c.length)return null;
+  const cd0=distanceSeries(stock),r10=distanceSeries(R.XU100),r20=distanceSeries(R.XU030);
+  const A=align3(stock,cd0,R.XU100,r10,R.XU030,r20); if(A.cd.length<220)return null;
+  const cd=A.cd,r1=A.r1,r2=A.r2,n=cd.length,rel=cd.map((x,i)=>x-r1[i]),fx=r1.map((x,i)=>x-r2[i]);
+  const zone=cd.map(x=>x>=one?4:x>0?3:x>=-near?2:1);
+  const dv=rollingStd(cd,20),sq=percentRank(dv,200);
+  const accumRaw=cd.map((x,i)=>finite(sq[i])&&sq[i]<=25&&Math.abs(x)<=near*2&&i>=10&&(rel[i]-rel[i-10])>0&&x<one);
+  let age=0;const accumZone=accumRaw.map(v=>{age=v?age+1:0;return v&&age>=5});
+  const accumTrigger=accumZone.map((v,i)=>v&&!(i?accumZone[i-1]:false));
+  const fast=rollingMean(cd,5),rising=fast.map((x,i)=>i>0&&finite(x)&&finite(fast[i-1])&&x>fast[i-1]);
+  let ma=0;const momentumAge=zone.map(z=>{ma=z===4?ma+1:0;return ma}), fatigue=momentumAge.map(x=>x*100/mature),over=momentumAge.map(x=>x>=mature);
+  const cross=cd.map((x,i)=>i>0&&x>one&&cd[i-1]<=one);let last=null;const barsSince=accumTrigger.map((v,i)=>{if(v)last=i;return last===null?Infinity:i-last});
+  const fresh=cross.map((v,i)=>v&&barsSince[i]<=60);
+  const startTs=stock.t[stock.t.length-252];
+  const sr=retSince(stock,startTs),rr={};for(const [k,d] of Object.entries(R))rr[k]=retSince(d,startTs);
+  const rot=["XU100","XU030","XBANK","XUTUM","XBANA"].filter(k=>sr>(rr[k]??999)).length;
+  const ds=(cd.at(-1)>r1.at(-1)?1:0)+(cd.at(-1)>r2.at(-1)?1:0);
+  const full=rot===5&&ds===2&&cd.at(-1)>=one,strong=rot>=4&&ds===2;
+  const weekly=await yahoo(symbol+".IS","5y","1wk"),wd=distanceSeries(weekly),mtf=wd.length&&finite(wd.at(-1))&&wd.at(-1)>0;
+  const i=n-1;let phase;
+  if(fresh[i])phase="🚀 TAZE KIRILIM";
+  else if(full||strong)phase="🟢 GÜÇLÜ FUSION";
+  else if(accumZone[i])phase="🔵 BİRİKİM";
+  else if(zone[i]>=3&&over[i]&&!rising[i])phase="🟠 YAŞLANMA / DAĞITIM";
+  else if(zone[i]===4&&over[i])phase="🟠 OLGUN TREND";
+  else if(zone[i]>=3&&rising[i])phase="🟢 ATAK";
+  else if(zone[i]>=3)phase="🟡 SOĞUMA"; else phase="⚪ İZLEME";
+  const score=Math.min(100,rot*12+ds*12+(mtf?8:0)+(rel[i]>0?5:0)+(fx[i]<=0?3:0));
+  return {symbol,phase,rotation:`${rot}/5`,distance:`${ds}/2`,current_distance:+cd[i].toFixed(3),
+    relative_strength:+rel[i].toFixed(3),fx_impact:+fx[i].toFixed(3),mtf_positive:!!mtf,fatigue_pct:+fatigue[i].toFixed(1),
+    score:Math.trunc(score),close:+stock.c.at(-1).toFixed(2)};
+}
+async function analyzeContinuation(symbol){
+  const bars=Math.trunc(val("consBars")),maxR=val("maxRange"),minVR=val("minVolRatio");
+  const df=await yahoo(symbol+".IS");if(df.c.length<120)return null;
+  const c=df.c,h=df.h,l=df.l,v=df.v,e20=ema(c,20),e50=ema(c,50),n=c.length;
+  const ph=Array(n).fill(NaN),pl=Array(n).fill(NaN);
+  for(let i=bars;i<n;i++){ph[i]=Math.max(...h.slice(i-bars,i));pl[i]=Math.min(...l.slice(i-bars,i))}
+  const level=ph.at(-1),breakout=finite(level)&&c.at(-1)>level&&c[n-2]<=ph[n-2];
+  const rangePct=finite(level)&&finite(pl.at(-1))&&pl.at(-1)!==0?(level-pl.at(-1))/pl.at(-1)*100:NaN;
+  const cons=finite(rangePct)&&rangePct>=1&&rangePct<=maxR;
+  const trend=c.at(-1)>e20.at(-1)&&e20.at(-1)>e50.at(-1)&&c.at(-1)>c[n-20];
+  const prevVol=v.slice(Math.max(0,n-21),n-1),av=mean(prevVol),vr=finite(av)&&av>0?v.at(-1)/av:NaN;
+  const vok=!finite(vr)||vr>=minVR,cont=breakout&&cons&&trend&&vok;
+  let score=0;if(trend)score+=35;if(cons)score+=25;if(breakout)score+=25;if(vok)score+=15;
+  return {symbol,continuation_breakout:cont,phase:cont?"🟣 DEVAM KIRILIMI":"⚪ UYGUN DEĞİL",close:+c.at(-1).toFixed(2),
+    breakout_level:finite(level)?+level.toFixed(2):null,consolidation_range_pct:finite(rangePct)?+rangePct.toFixed(2):null,
+    volume_ratio:finite(vr)?+vr.toFixed(2):null,ema20:+e20.at(-1).toFixed(2),ema50:+e50.at(-1).toFixed(2),score};
+}
+
+async function pool(symbols,worker,progress,status){
+  const results=[],fails=[];let next=0,done=0;
+  const count=Math.min(6,symbols.length||1);
+  async function run(){
+    while(true){const i=next++;if(i>=symbols.length)return;const s=symbols[i];
+      try{const r=await worker(s);if(r)results.push(r);else fails.push({symbol:s,reason:"Geçerli analiz sonucu üretilemedi"})}
+      catch(e){fails.push({symbol:s,reason:(e?.message||String(e)).slice(0,180)})}
+      done++;progress.style.width=(100*done/symbols.length)+"%";status.textContent=`${s} analiz edildi · ${done}/${symbols.length}`;
+      if(done%10===0)await sleep(0);
+    }
+  }
+  await Promise.all(Array.from({length:count},run));return {results,fails};
+}
+function link(s){return `<a class="sym" target="_blank" rel="noopener" href="https://tr.tradingview.com/chart/?symbol=BIST%3A${encodeURIComponent(s)}">${s}</a>`}
+function fmt(x,d=2){return finite(Number(x))?Number(x).toFixed(d):"—"}
+function renderFusion(){
+  fusionShown=$("onlyCore").checked?fusionAll.filter(x=>CORE_PHASES.has(x.phase)):fusionAll.slice();
+  fusionShown.sort((a,b)=>b.score-a.score||b.relative_strength-a.relative_strength);
+  $("fusionCount").textContent=fusionShown.length;
+  $("fusionTable").innerHTML=`<thead><tr>${["Hisse","Faz","Rotasyon","Mesafe","Current","Rölatif Güç","Kur Etkisi","MTF","Yorgunluk %","Skor","Fiyat"].map(x=>`<th>${x}</th>`).join("")}</tr></thead><tbody>`+
+    fusionShown.map(r=>`<tr><td>${link(r.symbol)}</td><td>${r.phase}</td><td>${r.rotation}</td><td>${r.distance}</td><td>${fmt(r.current_distance,3)}</td><td>${fmt(r.relative_strength,3)}</td><td>${fmt(r.fx_impact,3)}</td><td>${r.mtf_positive?"✓":"✗"}</td><td>${fmt(r.fatigue_pct,1)}</td><td>${r.score}</td><td>${fmt(r.close)}</td></tr>`).join("")+"</tbody>";
+}
+function renderCont(){
+  contShown=contAll.filter(x=>x.continuation_breakout).sort((a,b)=>b.score-a.score);
+  $("contCount").textContent=contShown.length;
+  $("contTable").innerHTML=`<thead><tr>${["Hisse","Durum","Fiyat","Kırılım Seviyesi","Sıkışma %","Hacim Oranı","EMA20","EMA50","Skor"].map(x=>`<th>${x}</th>`).join("")}</tr></thead><tbody>`+
+    contShown.map(r=>`<tr><td>${link(r.symbol)}</td><td>${r.phase}</td><td>${fmt(r.close)}</td><td>${fmt(r.breakout_level)}</td><td>${fmt(r.consolidation_range_pct)}</td><td>${fmt(r.volume_ratio)}</td><td>${fmt(r.ema20)}</td><td>${fmt(r.ema50)}</td><td>${r.score}</td></tr>`).join("")+"</tbody>";
+}
+function renderFails(){
+  $("failCount").textContent=failures.length;
+  $("failTable").innerHTML=`<thead><tr><th>Hisse</th><th>Neden</th></tr></thead><tbody>`+
+    failures.map(r=>`<tr><td>${link(r.symbol)}</td><td>${r.reason}</td></tr>`).join("")+"</tbody>";
+}
+function setStatus(id,text,kind="good"){const e=$(id);e.className=`mt-3 rounded-xl p-3 text-sm ${kind}`;e.textContent=text}
+async function scanFusion(){
+  const b=$("fusionBtn");b.disabled=true;failures=[];$("fusionProg").style.width="0";setStatus("fusionStatus","Evren hazırlanıyor…","warn");
+  try{
+    const u=await getUniverse();$("fusionCounts").textContent=`BIST ham evren: ${u.raw} · Filtre sonrası: ${u.filtered} · Taranacak: ${u.symbols.length}`;
+    setStatus("fusionStatus",`Referans endeksleri hazırlanıyor…`,"warn");await refs();
+    const x=await pool(u.symbols,analyzeFusion,$("fusionProg"),$("fusionStatus"));fusionAll=x.results;failures=x.fails;renderFusion();renderFails();
+    setStatus("fusionStatus",`Tarama tamamlandı · ${fusionAll.length} geçerli sonuç · ${failures.length} veri alınamayan/işlenemeyen hisse`,"good");
+    localStorage.setItem("bist_html_fusion",JSON.stringify({at:Date.now(),results:fusionAll,failures}));
+  }catch(e){setStatus("fusionStatus","Hata: "+(e?.message||e),"bad")}finally{b.disabled=false}
+}
+async function scanCont(){
+  const b=$("contBtn");b.disabled=true;failures=[];$("contProg").style.width="0";setStatus("contStatus","Evren hazırlanıyor…","warn");
+  try{
+    const u=await getUniverse();$("contCounts").textContent=`BIST ham evren: ${u.raw} · Filtre sonrası: ${u.filtered} · Taranacak: ${u.symbols.length}`;
+    const x=await pool(u.symbols,analyzeContinuation,$("contProg"),$("contStatus"));contAll=x.results;failures=x.fails;renderCont();renderFails();
+    setStatus("contStatus",`Tarama tamamlandı · ${contAll.length} geçerli sonuç · ${failures.length} veri alınamayan/işlenemeyen hisse`,"good");
+    localStorage.setItem("bist_html_cont",JSON.stringify({at:Date.now(),results:contAll,failures}));
+  }catch(e){setStatus("contStatus","Hata: "+(e?.message||e),"bad")}finally{b.disabled=false}
+}
+async function exportXLSX(kind){
+  if(typeof ExcelJS==="undefined" || typeof saveAs==="undefined"){
+    alert("Excel rapor kütüphanesi yüklenemedi.");
+    return;
+  }
+
+  const wb = new ExcelJS.Workbook();
+  wb.creator = "BIST Scanner HTML";
+  wb.created = new Date();
+
+  const headerFill = "1F4E78";
+  const headerFont = {color:{argb:"FFFFFFFF"}, bold:true};
+  const thinBorder = {
+    top:{style:"thin",color:{argb:"FFD9E1F2"}},
+    left:{style:"thin",color:{argb:"FFD9E1F2"}},
+    bottom:{style:"thin",color:{argb:"FFD9E1F2"}},
+    right:{style:"thin",color:{argb:"FFD9E1F2"}}
+  };
+
+  function styleSheet(ws, widths, numericCols=[]){
+    ws.views = [{state:"frozen", ySplit:1}];
+    ws.autoFilter = {from:{row:1,column:1}, to:{row:1,column:widths.length}};
+    ws.getRow(1).height = 24;
+
+    ws.getRow(1).eachCell(cell=>{
+      cell.fill = {type:"pattern",pattern:"solid",fgColor:{argb:"FF"+headerFill}};
+      cell.font = headerFont;
+      cell.alignment = {vertical:"middle",horizontal:"center"};
+      cell.border = thinBorder;
+    });
+
+    widths.forEach((w,i)=>{ ws.getColumn(i+1).width = w; });
+
+    for(let r=2;r<=ws.rowCount;r++){
+      ws.getRow(r).height = 20;
+      ws.getRow(r).eachCell(cell=>{
+        cell.border = thinBorder;
+        cell.alignment = {vertical:"middle"};
+      });
+    }
+
+    numericCols.forEach(c=>{
+      ws.getColumn(c).numFmt = '#,##0.00';
+      ws.getColumn(c).alignment = {horizontal:"right",vertical:"middle"};
+    });
+  }
+
+  function addDataSheet(name, columns, rows, widths, numericCols=[]){
+    const ws = wb.addWorksheet(name);
+    ws.columns = columns.map((h,i)=>({header:h,key:"c"+i}));
+    rows.forEach(row=>{
+      const obj={};
+      row.forEach((v,i)=>obj["c"+i]=v);
+      ws.addRow(obj);
+    });
+    styleSheet(ws,widths,numericCols);
+    return ws;
+  }
+
+  if(kind==="fusion"){
+    const mainRows = fusionShown.map(r=>[
+      r.symbol,r.phase,r.rotation,r.distance,
+      r.current_distance,r.relative_strength,r.fx_impact,
+      r.mtf_positive ? "DOĞRU" : "YANLIŞ",
+      r.fatigue_pct,r.score,r.close
+    ]);
+
+    addDataSheet(
+      "Fusion Sonuçları",
+      ["Hisse","Faz","Rotasyon","Mesafe","Current","Rölatif Güç","Kur Etkisi","MTF","Yorgunluk %","Skor","Fiyat"],
+      mainRows,
+      [13,24,12,11,14,15,13,11,14,10,13],
+      [5,6,7,9,10,11]
+    );
+
+    const allRows = fusionAll.map(r=>[
+      r.symbol,r.phase,r.rotation,r.distance,
+      r.current_distance,r.relative_strength,r.fx_impact,
+      r.mtf_positive ? "DOĞRU" : "YANLIŞ",
+      r.fatigue_pct,r.score,r.close
+    ]);
+
+    addDataSheet(
+      "Tüm Analiz",
+      ["Hisse","Faz","Rotasyon","Mesafe","Current","Rölatif Güç","Kur Etkisi","MTF","Yorgunluk %","Skor","Fiyat"],
+      allRows,
+      [13,24,12,11,14,15,13,11,14,10,13],
+      [5,6,7,9,10,11]
+    );
+  } else {
+    const mainRows = contShown.map(r=>[
+      r.symbol,r.phase,r.close,r.breakout_level,
+      r.consolidation_range_pct,r.volume_ratio,
+      r.ema20,r.ema50,r.score
+    ]);
+
+    addDataSheet(
+      "Devam Kırılımları",
+      ["Hisse","Durum","Fiyat","Kırılım Seviyesi","Sıkışma %","Hacim Oranı","EMA20","EMA50","Skor"],
+      mainRows,
+      [13,23,13,18,14,14,13,13,10],
+      [3,4,5,6,7,8,9]
+    );
+
+    const allRows = contAll.map(r=>[
+      r.symbol,r.phase,r.close,r.breakout_level,
+      r.consolidation_range_pct,r.volume_ratio,
+      r.ema20,r.ema50,r.score
+    ]);
+
+    addDataSheet(
+      "Tüm Analiz",
+      ["Hisse","Durum","Fiyat","Kırılım Seviyesi","Sıkışma %","Hacim Oranı","EMA20","EMA50","Skor"],
+      allRows,
+      [13,23,13,18,14,14,13,13,10],
+      [3,4,5,6,7,8,9]
+    );
+  }
+
+  if(failures.length){
+    addDataSheet(
+      "İşlenemeyenler",
+      ["Hisse","Neden"],
+      failures.map(x=>[x.symbol,x.reason]),
+      [14,55],
+      []
+    );
+  }
+
+  // Hisse kodlarını TradingView bağlantısı yap.
+  wb.eachSheet(ws=>{
+    if(ws.getCell("A1").value==="Hisse"){
+      for(let r=2;r<=ws.rowCount;r++){
+        const cell=ws.getCell(r,1);
+        const symbol=String(cell.value||"").trim();
+        if(symbol){
+          cell.value = {
+            text:symbol,
+            hyperlink:`https://tr.tradingview.com/chart/?symbol=BIST%3A${encodeURIComponent(symbol)}`
+          };
+          cell.font = {color:{argb:"FF0563C1"},underline:true};
+        }
+      }
+    }
+  });
+
+  const buffer = await wb.xlsx.writeBuffer();
+  saveAs(
+    new Blob([buffer],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}),
+    kind==="fusion" ? "bist_fusion_html_v0.3.xlsx" : "bist_trend_devam_html_v0.3.xlsx"
+  );
+}
+
+document.querySelectorAll(".tab").forEach(b=>b.onclick=()=>{
+  document.querySelectorAll(".tab").forEach(x=>x.classList.remove("active"));b.classList.add("active");
+  document.querySelectorAll(".tabpage").forEach(x=>x.classList.add("hidden"));$(b.dataset.tab).classList.remove("hidden");
+});
+$("source").onchange=()=>{$("universeInfo").textContent=$("source").value==="special"?"Özel listedeki tüm hisseler taranır.":"TradingView BIST evreni hacim filtresi sonrası taranır."};
+$("onlyCore").onchange=renderFusion;
+$("fusionBtn").onclick=scanFusion;$("contBtn").onclick=scanCont;
+$("fusionExcel").onclick=()=>exportXLSX("fusion");$("contExcel").onclick=()=>exportXLSX("cont");
+renderFusion();renderCont();renderFails();
+</script>
+</body>
+</html>
